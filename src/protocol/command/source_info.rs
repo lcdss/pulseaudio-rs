@@ -1,11 +1,9 @@
 use std::ffi::CString;
 
-use enum_primitive_derive::Primitive;
-
 use crate::protocol::{port_info::*, *};
 
 /// The state of a source.
-#[derive(Default, Debug, Copy, Clone, PartialEq, Eq, Primitive)]
+#[derive(Default, Debug, Copy, Clone, PartialEq, Eq)]
 pub enum SourceState {
     /// The source is recording and used by at least one non-corked source-output.
     Running = 0,
@@ -14,6 +12,32 @@ pub enum SourceState {
     /// The source is suspended and not recording.
     #[default]
     Suspended = 2,
+    /// The server could not tell the state.
+    Invalid = -1,
+    /// The source is being set up.
+    Init = -2,
+    /// The source is going away. pipewire-pulse also reports a node in error this way, such as one
+    /// whose device another program holds.
+    Unlinked = -3,
+}
+
+// The derive cannot read the negative states, so they are matched by hand.
+impl num_traits::FromPrimitive for SourceState {
+    fn from_i64(n: i64) -> Option<Self> {
+        match n {
+            0 => Some(Self::Running),
+            1 => Some(Self::Idle),
+            2 => Some(Self::Suspended),
+            -1 => Some(Self::Invalid),
+            -2 => Some(Self::Init),
+            -3 => Some(Self::Unlinked),
+            _ => None,
+        }
+    }
+
+    fn from_u64(n: u64) -> Option<Self> {
+        i64::try_from(n).ok().and_then(Self::from_i64)
+    }
 }
 
 bitflags! {

@@ -198,16 +198,19 @@ impl<'a> TagStructReader<'a> {
         }
     }
 
-    /// Reads a u32 and checks that it is valid for the given enum.
+    /// Reads a u32 and checks that it is valid for the given enum. A value with the high bit set
+    /// is also tried as the negative number the server sent, as for an unlinked sink's state.
     pub fn read_enum<T: FromPrimitive>(&mut self) -> Result<T, ProtocolError> {
         let v = self.read_u32()?;
-        T::from_u32(v).ok_or_else(|| {
-            ProtocolError::Invalid(format!(
-                "invalid enum value {} for {}",
-                v,
-                std::any::type_name::<T>()
-            ))
-        })
+        T::from_u32(v)
+            .or_else(|| T::from_i32(v as i32))
+            .ok_or_else(|| {
+                ProtocolError::Invalid(format!(
+                    "invalid enum value {} for {}",
+                    v,
+                    std::any::type_name::<T>()
+                ))
+            })
     }
 
     /// Reads a value which implements [`TagStructRead`].

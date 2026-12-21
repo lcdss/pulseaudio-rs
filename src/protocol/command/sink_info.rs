@@ -5,7 +5,6 @@ use super::CommandReply;
 use crate::protocol::{port_info::*, *};
 
 use bitflags::bitflags;
-use enum_primitive_derive::Primitive;
 
 bitflags! {
     /// Sink configuration flags.
@@ -42,7 +41,7 @@ bitflags! {
 }
 
 /// The state of a sink.
-#[derive(Default, Debug, Copy, Clone, Eq, PartialEq, Primitive)]
+#[derive(Default, Debug, Copy, Clone, Eq, PartialEq)]
 pub enum SinkState {
     /// Sink is playing samples: The sink is used by at least one non-paused input.
     Running = 0,
@@ -52,6 +51,32 @@ pub enum SinkState {
     // FIXME: Is this what pasuspender uses?
     #[default]
     Suspended = 2,
+    /// The server could not tell the state.
+    Invalid = -1,
+    /// The sink is being set up.
+    Init = -2,
+    /// The sink is going away. pipewire-pulse also reports a node in error this way, such as one
+    /// whose device another program holds.
+    Unlinked = -3,
+}
+
+// The derive cannot read the negative states, so they are matched by hand.
+impl num_traits::FromPrimitive for SinkState {
+    fn from_i64(n: i64) -> Option<Self> {
+        match n {
+            0 => Some(Self::Running),
+            1 => Some(Self::Idle),
+            2 => Some(Self::Suspended),
+            -1 => Some(Self::Invalid),
+            -2 => Some(Self::Init),
+            -3 => Some(Self::Unlinked),
+            _ => None,
+        }
+    }
+
+    fn from_u64(n: u64) -> Option<Self> {
+        i64::try_from(n).ok().and_then(Self::from_i64)
+    }
 }
 
 /// A sink connected to a PulseAudio server.
@@ -378,7 +403,7 @@ mod tests {
     use std::ffi::CString;
 
     use super::*;
-    use crate::protocol::serde::test_util::test_serde;
+    use crate::protocol::serde::test_util::{test_serde, test_serde_version};
 
     #[test]
     fn sink_info_list_serde() {
@@ -414,6 +439,20 @@ mod tests {
         ];
 
         test_serde(&sinks).expect("SinkInfoList roundtrip")
+    }
+
+    #[test]
+    fn sink_info_unlinked_serde() {
+        // pipewire-pulse sends -3 for a sink whose node is in error
+        let sink = SinkInfo {
+            index: 0,
+            name: CString::new("sink0").unwrap(),
+            state: SinkState::Unlinked,
+            ..Default::default()
+        };
+
+        // a state is only sent from protocol version 15 on
+        test_serde_version(&sink, MAX_VERSION).expect("SinkInfo roundtrip")
     }
 }
 
